@@ -1,0 +1,3 @@
+vm size
+vm value
+storage account
