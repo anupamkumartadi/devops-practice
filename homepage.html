@@ -1,0 +1,1276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>welcome ANUPAM KUMAR - 3D Valley Racing</title>
+    <!-- Tailwind CSS for responsive typography and minimal UI controls -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Montserrat for crisp, bold display typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        html, body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: #87ceeb;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+        /* Subtle glowing drop shadow for crisp white lettering over bright sky & green terrain */
+        .hero-text {
+            text-shadow:
+                0 4px 20px rgba(0, 0, 0, 0.45),
+                0 2px 6px rgba(0, 0, 0, 0.55),
+                0 0 40px rgba(255, 255, 255, 0.25);
+        }
+        .glass-btn {
+            background: rgba(15, 23, 42, 0.35);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            transition: all 0.25s ease;
+        }
+        .glass-btn:hover {
+            background: rgba(15, 23, 42, 0.6);
+            border-color: rgba(255, 255, 255, 0.5);
+            transform: translateY(-1px);
+        }
+        /* Playful springy transition for the evasive "ANUPAM KUMAR" text */
+        #runaway-name {
+            position: fixed;
+            z-index: 15;
+            pointer-events: auto;
+            cursor: pointer;
+            transition:
+                left 0.42s cubic-bezier(0.22, 1.32, 0.36, 1),
+                top 0.42s cubic-bezier(0.22, 1.32, 0.36, 1),
+                transform 0.35s cubic-bezier(0.22, 1.32, 0.36, 1);
+            will-change: left, top, transform;
+            white-space: nowrap;
+            touch-action: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Full-screen 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Centered Bold White Greeting Overlay -->
+    <div class="fixed inset-0 z-10 pointer-events-none flex items-center justify-center px-4 sm:px-8">
+        <div class="flex flex-col items-center justify-center gap-1 sm:gap-2">
+            <span class="hero-text text-white font-black text-center tracking-wide leading-tight select-none
+                         text-3xl sm:text-5xl md:text-6xl lg:text-7xl xl:text-8xl drop-shadow-2xl">
+                welcome
+            </span>
+            <!-- Invisible spacer so "welcome" stays nicely balanced above the initial name position -->
+            <span class="invisible text-3xl sm:text-5xl md:text-6xl lg:text-7xl xl:text-8xl leading-tight font-black select-none" aria-hidden="true">
+                ANUPAM KUMAR
+            </span>
+        </div>
+    </div>
+
+    <!-- Independent Runaway "ANUPAM KUMAR" Element -->
+    <span id="runaway-name"
+          class="hero-text text-white font-black text-center tracking-wide leading-tight select-none
+                 text-3xl sm:text-5xl md:text-6xl lg:text-7xl xl:text-8xl drop-shadow-2xl">
+        ANUPAM KUMAR
+    </span>
+
+    <!-- Minimal Camera Mode Toggle in Bottom-Right Corner -->
+    <div class="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-20 flex items-center gap-2">
+        <button id="camera-toggle" type="button"
+                class="glass-btn text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-full flex items-center gap-2 shadow-lg cursor-pointer">
+            <svg id="cam-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+            </svg>
+            <span id="cam-label">Auto Orbit</span>
+        </button>
+    </div>
+
+    <script>
+        // ============================================================
+        // Global Variables & Configuration
+        // ============================================================
+        let scene, camera, renderer;
+        let trackCurve;
+        let cars = [];
+        let clouds = [];
+        let clock = new THREE.Clock();
+
+        // Camera control state
+        let cameraMode = 'auto'; // 'auto' | 'follow' | 'free'
+        let isDragging = false;
+        let prevPointer = { x: 0, y: 0 };
+        let orbitAngles = { theta: 0.4, phi: 1.15 };
+        let orbitRadius = 115;
+        let autoOrbitAngle = 0;
+
+        // Track parameters
+        const TRACK_WIDTH = 14;
+        const TRACK_SEGMENTS = 320;
+
+        // ============================================================
+        // Initialization
+        // ============================================================
+        function init() {
+            const container = document.getElementById('canvas-container');
+
+            // 1. Scene & Atmospheric Fog
+            scene = new THREE.Scene();
+            const skyColor = new THREE.Color(0x9fd8ff);
+            scene.background = skyColor;
+            scene.fog = new THREE.FogExp2(0xbfe4ff, 0.0022);
+
+            // 2. Camera
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 1400);
+            camera.position.set(0, 55, 125);
+
+            // 3. Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.05;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            container.appendChild(renderer.domElement);
+
+            // 4. Lighting & Procedural PBR Environment Reflections (PMREM)
+            setupLighting();
+            createSkyDome();
+            setupEnvironmentMap();
+
+            // 5. Build Environment
+            createTrackCurve();
+            createValleyTerrain();
+            createMountainRanges();
+            createTrackSurfaceAndCurbs();
+            createVegetation();
+            createClouds();
+            createRacingCars();
+
+            // 6. Events & Controls
+            setupEventListeners();
+
+            // Start animation loop
+            animate();
+        }
+
+        // ============================================================
+        // Procedural Sky PMREM Environment Map (True Clearcoat Reflections)
+        // ============================================================
+        function setupEnvironmentMap() {
+            const pmrem = new THREE.PMREMGenerator(renderer);
+            pmrem.compileEquirectangularShader();
+
+            const envScene = new THREE.Scene();
+            const envSkyGeo = new THREE.SphereGeometry(50, 32, 16);
+            const envSkyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x1e5ca8) },
+                    horizonColor: { value: new THREE.Color(0xe8d5b7) },
+                    groundColor: { value: new THREE.Color(0x2a3d24) },
+                    sunDir: { value: new THREE.Vector3(0.65, 0.38, -0.65).normalize() }
+                },
+                vertexShader: `
+                    varying vec3 vDir;
+                    void main() {
+                        vDir = normalize(position);
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 groundColor;
+                    uniform vec3 sunDir;
+                    varying vec3 vDir;
+                    void main() {
+                        float y = vDir.y;
+                        vec3 col = y >= 0.0
+                            ? mix(horizonColor, topColor, pow(y, 0.55))
+                            : mix(horizonColor, groundColor, pow(-y, 0.35));
+                        float sun = max(dot(vDir, sunDir), 0.0);
+                        col += vec3(1.0, 0.92, 0.76) * pow(sun, 64.0) * 1.8;
+                        col += vec3(1.0, 0.85, 0.62) * pow(sun, 8.0) * 0.25;
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            envScene.add(new THREE.Mesh(envSkyGeo, envSkyMat));
+
+            const envRT = pmrem.fromScene(envScene, 0.02);
+            scene.environment = envRT.texture;
+            pmrem.dispose();
+        }
+
+        // ============================================================
+        // Multi-Octave fBM Noise Helper for Photorealistic Terrain
+        // ============================================================
+        function hash2D(x, y) {
+            const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+            return s - Math.floor(s);
+        }
+        function valueNoise(x, y) {
+            const ix = Math.floor(x);
+            const iy = Math.floor(y);
+            const fx = x - ix;
+            const fy = y - iy;
+            const ux = fx * fx * (3 - 2 * fx);
+            const uy = fy * fy * (3 - 2 * fy);
+            const a = hash2D(ix, iy);
+            const b = hash2D(ix + 1, iy);
+            const c = hash2D(ix, iy + 1);
+            const d = hash2D(ix + 1, iy + 1);
+            return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+        }
+        function fbm(x, y, octaves = 5) {
+            let value = 0;
+            let amp = 0.5;
+            let freq = 1.0;
+            for (let i = 0; i < octaves; i++) {
+                value += amp * valueNoise(x * freq, y * freq);
+                freq *= 2.04;
+                amp *= 0.48;
+            }
+            return value;
+        }
+
+        // ============================================================
+        // Lighting Setup (Golden-Hour Alpine Sunlight)
+        // ============================================================
+        function setupLighting() {
+            // Natural sky/ground hemisphere fill
+            const hemiLight = new THREE.HemisphereLight(0xdceeff, 0x2b3e22, 0.72);
+            hemiLight.position.set(0, 200, 0);
+            scene.add(hemiLight);
+
+            // Warm golden-hour directional sunlight with crisp PCF soft shadows
+            const sunLight = new THREE.DirectionalLight(0xffe7c2, 1.55);
+            sunLight.position.set(175, 130, -145);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 25;
+            sunLight.shadow.camera.far = 560;
+            const d = 145;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0004;
+            scene.add(sunLight);
+
+            // Cool atmospheric sky fill light from opposite horizon
+            const fillLight = new THREE.DirectionalLight(0x8bbdff, 0.38);
+            fillLight.position.set(-140, 85, 120);
+            scene.add(fillLight);
+
+            // Subtle glowing sun disc in sky
+            const sunDisc = new THREE.Mesh(
+                new THREE.SphereGeometry(20, 24, 24),
+                new THREE.MeshBasicMaterial({ color: 0xfff3d4, fog: false })
+            );
+            sunDisc.position.set(360, 210, -360);
+            scene.add(sunDisc);
+        }
+
+        // ============================================================
+        // Atmospheric Rayleigh-Style Sky Dome
+        // ============================================================
+        function createSkyDome() {
+            const skyGeo = new THREE.SphereGeometry(720, 40, 24);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: {
+                    topColor: { value: new THREE.Color(0x1f62b5) },
+                    horizonColor: { value: new THREE.Color(0xe6d6bc) },
+                    sunDir: { value: new THREE.Vector3(0.65, 0.36, -0.66).normalize() }
+                },
+                vertexShader: `
+                    varying vec3 vWorldPosition;
+                    void main() {
+                        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+                        vWorldPosition = worldPosition.xyz;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 topColor;
+                    uniform vec3 horizonColor;
+                    uniform vec3 sunDir;
+                    varying vec3 vWorldPosition;
+                    void main() {
+                        vec3 dir = normalize(vWorldPosition);
+                        float h = max(dir.y, 0.0);
+                        vec3 sky = mix(horizonColor, topColor, pow(h, 0.52));
+                        float sunGlow = max(dot(dir, sunDir), 0.0);
+                        sky += vec3(1.0, 0.88, 0.68) * pow(sunGlow, 12.0) * 0.32;
+                        sky += vec3(1.0, 0.96, 0.88) * pow(sunGlow, 180.0) * 0.9;
+                        gl_FragColor = vec4(sky, 1.0);
+                    }
+                `
+            });
+            scene.add(new THREE.Mesh(skyGeo, skyMat));
+        }
+
+        // ============================================================
+        // High-Detail fBM Alpine Valley Terrain with Rock Strata & Snow
+        // ============================================================
+        function createTrackCurve() {
+            const pts = [
+                new THREE.Vector3(0, 0.3, -95),
+                new THREE.Vector3(65, 0.8, -82),
+                new THREE.Vector3(102, 2.2, -32),
+                new THREE.Vector3(88, 3.0, 38),
+                new THREE.Vector3(42, 1.4, 86),
+                new THREE.Vector3(-28, 0.6, 94),
+                new THREE.Vector3(-88, 2.0, 56),
+                new THREE.Vector3(-106, 3.2, -8),
+                new THREE.Vector3(-76, 1.6, -68)
+            ];
+            trackCurve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.5);
+        }
+
+        function createClouds() {
+            const cloudMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                roughness: 1,
+                metalness: 0,
+                transparent: true,
+                opacity: 0.86
+            });
+
+            for (let i = 0; i < 16; i++) {
+                const cloud = new THREE.Group();
+                const puffs = 4 + Math.floor(Math.random() * 4);
+                for (let j = 0; j < puffs; j++) {
+                    const radius = 8 + Math.random() * 10;
+                    const puff = new THREE.Mesh(
+                        new THREE.SphereGeometry(radius, 12, 10),
+                        cloudMat
+                    );
+                    puff.position.set(
+                        (j - puffs / 2) * 9 + (Math.random() - 0.5) * 6,
+                        (Math.random() - 0.5) * 4,
+                        (Math.random() - 0.5) * 8
+                    );
+                    puff.scale.set(1.3, 0.65, 1.0);
+                    cloud.add(puff);
+                }
+                cloud.position.set(
+                    (Math.random() - 0.5) * 520,
+                    95 + Math.random() * 55,
+                    (Math.random() - 0.5) * 420
+                );
+                cloud.userData.speed = 1.6 + Math.random() * 2.4;
+                scene.add(cloud);
+                clouds.push(cloud);
+            }
+        }
+
+        function createValleyTerrain() {
+            const geo = new THREE.PlaneGeometry(820, 820, 150, 150);
+            geo.rotateX(-Math.PI / 2);
+
+            const pos = geo.attributes.position;
+            const colors = [];
+            const color = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const distCenter = Math.sqrt(x * x + z * z);
+                const distTrack = distanceToTrack(x, z);
+
+                let y = 0;
+                if (distTrack > 10.5) {
+                    const blend = Math.min((distTrack - 10.5) / 28, 1);
+                    const n1 = fbm(x * 0.012 + 4.1, z * 0.012 - 2.3, 5);
+                    const n2 = fbm(x * 0.045 - 1.7, z * 0.045 + 3.9, 3);
+                    const ridges = Math.pow(Math.abs(n1 * 2 - 1), 1.35) * 18;
+                    const valleyBowl = Math.pow(Math.max(distCenter - 125, 0) / 145, 2.05) * 58;
+                    y = (ridges + n2 * 5.2 - 3.0 + valleyBowl) * blend;
+                }
+
+                pos.setY(i, y);
+
+                // Photorealistic elevation & noise-based biome coloring
+                const patch = fbm(x * 0.055, z * 0.055, 3);
+                if (y < 4.5) {
+                    // Lush alpine meadow
+                    color.setHSL(0.26 + (patch - 0.5) * 0.04, 0.42, 0.23 + patch * 0.08);
+                } else if (y < 22) {
+                    // Moss & conifer forest floor
+                    color.setHSL(0.28 + (patch - 0.5) * 0.03, 0.34, 0.20 + patch * 0.07);
+                } else if (y < 52) {
+                    // Exposed granite rock strata & scree
+                    const strata = 0.5 + 0.5 * Math.sin(y * 0.55 + patch * 3.0);
+                    color.setHSL(0.08, 0.08, 0.26 + strata * 0.14);
+                } else {
+                    // Alpine snow ridges
+                    const snowBlend = Math.min((y - 52) / 18, 1);
+                    const rockCol = new THREE.Color(0x55595e);
+                    const snowCol = new THREE.Color(0xeef4fb);
+                    color.copy(rockCol).lerp(snowCol, snowBlend);
+                }
+                colors.push(color.r, color.g, color.b);
+            }
+
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geo.computeVertexNormals();
+
+            // Procedural micro-detail canvas bump texture for ground realism
+            const tCanvas = document.createElement('canvas');
+            tCanvas.width = 256;
+            tCanvas.height = 256;
+            const tCtx = tCanvas.getContext('2d');
+            for (let y = 0; y < 256; y += 2) {
+                for (let x = 0; x < 256; x += 2) {
+                    const v = 105 + Math.floor(Math.random() * 48);
+                    tCtx.fillStyle = `rgb(${v},${v},${v})`;
+                    tCtx.fillRect(x, y, 2, 2);
+                }
+            }
+            const bumpTex = new THREE.CanvasTexture(tCanvas);
+            bumpTex.wrapS = THREE.RepeatWrapping;
+            bumpTex.wrapT = THREE.RepeatWrapping;
+            bumpTex.repeat.set(36, 36);
+
+            const mat = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                bumpMap: bumpTex,
+                bumpScale: 0.45,
+                roughness: 0.94,
+                metalness: 0.02
+            });
+
+            const terrain = new THREE.Mesh(geo, mat);
+            terrain.receiveShadow = true;
+            scene.add(terrain);
+        }
+
+        // ============================================================
+        // Layered Photorealistic Mountain Ranges with Displaced Peaks
+        // ============================================================
+        function createMountainRanges() {
+            const rings = [
+                { count: 24, minR: 205, maxR: 255, minH: 62, maxH: 118, minRad: 44, maxRad: 72, color: 0x3b4d38, snowCap: false },
+                { count: 28, minR: 280, maxR: 380, minH: 115, maxH: 215, minRad: 65, maxRad: 105, color: 0x4b555f, snowCap: true }
+            ];
+
+            rings.forEach((ring) => {
+                for (let i = 0; i < ring.count; i++) {
+                    const angle = (i / ring.count) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+                    const dist = ring.minR + Math.random() * (ring.maxR - ring.minR);
+                    const h = ring.minH + Math.random() * (ring.maxH - ring.minH);
+                    const r = ring.minRad + Math.random() * (ring.maxRad - ring.minRad);
+
+                    const mGeo = new THREE.ConeGeometry(r, h, 14, 6);
+                    const mPos = mGeo.attributes.position;
+                    const mColors = [];
+                    const baseCol = new THREE.Color(ring.color);
+                    const snowCol = new THREE.Color(0xf0f6ff);
+                    const tmpCol = new THREE.Color();
+
+                    for (let v = 0; v < mPos.count; v++) {
+                        let vx = mPos.getX(v);
+                        let vy = mPos.getY(v);
+                        let vz = mPos.getZ(v);
+                        const normH = (vy + h * 0.5) / h;
+
+                        // Craggy ridged displacement
+                        if (normH < 0.98) {
+                            const disp = (fbm(vx * 0.045 + i, vz * 0.045 - i, 3) - 0.45) * 0.34 * (1 - normH * 0.65);
+                            vx *= 1 + disp;
+                            vz *= 1 + disp;
+                            mPos.setXYZ(v, vx, vy, vz);
+                        }
+
+                        if (ring.snowCap && normH > 0.64 + (Math.random() - 0.5) * 0.06) {
+                            tmpCol.copy(baseCol).lerp(snowCol, Math.min((normH - 0.64) * 3.5, 1));
+                        } else {
+                            tmpCol.copy(baseCol).offsetHSL(0, 0, (normH - 0.3) * 0.08);
+                        }
+                        mColors.push(tmpCol.r, tmpCol.g, tmpCol.b);
+                    }
+                    mGeo.setAttribute('color', new THREE.Float32BufferAttribute(mColors, 3));
+                    mGeo.computeVertexNormals();
+
+                    const mMat = new THREE.MeshStandardMaterial({
+                        vertexColors: true,
+                        roughness: 0.92,
+                        metalness: 0.03
+                    });
+
+                    const peak = new THREE.Mesh(mGeo, mMat);
+                    peak.position.set(Math.cos(angle) * dist, h * 0.44 - 12, Math.sin(angle) * dist);
+                    peak.rotation.y = Math.random() * Math.PI * 2;
+                    peak.scale.set(1 + Math.random() * 0.35, 1, 1 + Math.random() * 0.35);
+                    peak.receiveShadow = true;
+                    scene.add(peak);
+                }
+            });
+        }
+
+        // ============================================================
+        // Asphalt Track Ribbon, Racing Rubber Marks & FIA Rumble Curbs
+        // ============================================================
+        function createTrackSurfaceAndCurbs() {
+            // High-resolution procedural asphalt texture with grain & tire rubber marks
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#24272c';
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Fine asphalt aggregate grain
+            for (let i = 0; i < 14000; i++) {
+                const v = 26 + Math.floor(Math.random() * 34);
+                ctx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
+                ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+            }
+
+            // Realistic worn racing-line rubber marks
+            const rubberLeft = ctx.createLinearGradient(110, 0, 210, 0);
+            rubberLeft.addColorStop(0, 'rgba(10,12,14,0)');
+            rubberLeft.addColorStop(0.5, 'rgba(10,12,14,0.38)');
+            rubberLeft.addColorStop(1, 'rgba(10,12,14,0)');
+            ctx.fillStyle = rubberLeft;
+            ctx.fillRect(110, 0, 100, 512);
+
+            const rubberRight = ctx.createLinearGradient(300, 0, 400, 0);
+            rubberRight.addColorStop(0, 'rgba(10,12,14,0)');
+            rubberRight.addColorStop(0.5, 'rgba(10,12,14,0.38)');
+            rubberRight.addColorStop(1, 'rgba(10,12,14,0)');
+            ctx.fillStyle = rubberRight;
+            ctx.fillRect(300, 0, 100, 512);
+
+            // Weathered white outer edge lines
+            ctx.fillStyle = 'rgba(235,238,242,0.82)';
+            ctx.fillRect(20, 0, 12, 512);
+            ctx.fillRect(480, 0, 12, 512);
+
+            // Subtle worn dashed center line
+            ctx.fillStyle = 'rgba(225,228,232,0.55)';
+            for (let y = 0; y < 512; y += 64) {
+                ctx.fillRect(252, y, 7, 30);
+            }
+
+            const asphaltTex = new THREE.CanvasTexture(canvas);
+            asphaltTex.wrapS = THREE.RepeatWrapping;
+            asphaltTex.wrapT = THREE.RepeatWrapping;
+            asphaltTex.repeat.set(1, 28);
+            asphaltTex.anisotropy = 8;
+
+            // Matching micro-bump texture
+            const bumpTex = new THREE.CanvasTexture(canvas);
+            bumpTex.wrapS = THREE.RepeatWrapping;
+            bumpTex.wrapT = THREE.RepeatWrapping;
+            bumpTex.repeat.set(1, 28);
+
+            // Build road geometry ribbon
+            const positions = [];
+            const uvs = [];
+            const indices = [];
+
+            const curbLeftPositions = [];
+            const curbRightPositions = [];
+            const curbColors = [];
+
+            const up = new THREE.Vector3(0, 1, 0);
+            const halfW = TRACK_WIDTH / 2;
+            const curbW = 1.25;
+
+            for (let i = 0; i <= TRACK_SEGMENTS; i++) {
+                const t = i / TRACK_SEGMENTS;
+                const pt = trackCurve.getPointAt(t);
+                const tan = trackCurve.getTangentAt(t).normalize();
+                const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+
+                const leftPt = pt.clone().addScaledVector(right, -halfW);
+                const rightPt = pt.clone().addScaledVector(right, halfW);
+
+                positions.push(leftPt.x, leftPt.y, leftPt.z, rightPt.x, rightPt.y, rightPt.z);
+                uvs.push(0, t, 1, t);
+
+                // Curbs slightly wider & raised by 0.08
+                const cLOut = pt.clone().addScaledVector(right, -(halfW + curbW));
+                const cROut = pt.clone().addScaledVector(right, halfW + curbW);
+                curbLeftPositions.push(cLOut.x, pt.y + 0.08, cLOut.z, leftPt.x, pt.y + 0.08, leftPt.z);
+                curbRightPositions.push(rightPt.x, pt.y + 0.08, rightPt.z, cROut.x, pt.y + 0.08, cROut.z);
+
+                const isRed = Math.floor(i / 2) % 2 === 0;
+                const c = isRed ? new THREE.Color(0xc81e3a) : new THREE.Color(0xeceff2);
+                curbColors.push(c.r, c.g, c.b, c.r, c.g, c.b);
+
+                if (i < TRACK_SEGMENTS) {
+                    const base = i * 2;
+                    indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+                }
+            }
+
+            const roadGeo = new THREE.BufferGeometry();
+            roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+            roadGeo.setIndex(indices);
+            roadGeo.computeVertexNormals();
+
+            const roadMesh = new THREE.Mesh(
+                roadGeo,
+                new THREE.MeshStandardMaterial({
+                    map: asphaltTex,
+                    bumpMap: bumpTex,
+                    bumpScale: 0.12,
+                    roughness: 0.84,
+                    metalness: 0.04
+                })
+            );
+            roadMesh.receiveShadow = true;
+            scene.add(roadMesh);
+
+            // Red-and-white FIA rumble curbs
+            const curbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
+            [curbLeftPositions, curbRightPositions].forEach((arr) => {
+                const cGeo = new THREE.BufferGeometry();
+                cGeo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+                cGeo.setAttribute('color', new THREE.Float32BufferAttribute(curbColors, 3));
+                cGeo.setIndex(indices);
+                cGeo.computeVertexNormals();
+                const cMesh = new THREE.Mesh(cGeo, curbMat);
+                cMesh.receiveShadow = true;
+                scene.add(cMesh);
+            });
+
+            // Realistic Steel Armco Guardrail Posts
+            const postGeo = new THREE.BoxGeometry(0.24, 1.2, 0.24);
+            const postMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ad, metalness: 0.75, roughness: 0.35 });
+            const postCount = 110;
+            const posts = new THREE.InstancedMesh(postGeo, postMat, postCount * 2);
+            const dummy = new THREE.Object3D();
+            let idx = 0;
+
+            for (let i = 0; i < postCount; i++) {
+                const t = i / postCount;
+                const pt = trackCurve.getPointAt(t);
+                const tan = trackCurve.getTangentAt(t).normalize();
+                const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+
+                [-1, 1].forEach((side) => {
+                    const p = pt.clone().addScaledVector(right, side * (halfW + 2.15));
+                    dummy.position.set(p.x, p.y + 0.6, p.z);
+                    dummy.rotation.y = Math.atan2(tan.x, tan.z);
+                    dummy.updateMatrix();
+                    posts.setMatrixAt(idx++, dummy.matrix);
+                });
+            }
+            scene.add(posts);
+        }
+
+        // ============================================================
+        // Clustered Realistic Alpine Conifer / Pine Trees
+        // ============================================================
+        function createVegetation() {
+            const trunkGeo = new THREE.CylinderGeometry(0.26, 0.44, 3.8, 7);
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x452d1d, roughness: 0.96 });
+
+            const tier1Geo = new THREE.ConeGeometry(2.9, 6.0, 8);
+            const tier2Geo = new THREE.ConeGeometry(2.2, 5.4, 8);
+            const tier3Geo = new THREE.ConeGeometry(1.4, 4.4, 8);
+            const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1b4d27, roughness: 0.88 });
+
+            const treeCount = 290;
+            const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+            const foliage1 = new THREE.InstancedMesh(tier1Geo, foliageMat, treeCount);
+            const foliage2 = new THREE.InstancedMesh(tier2Geo, foliageMat, treeCount);
+            const foliage3 = new THREE.InstancedMesh(tier3Geo, foliageMat, treeCount);
+            trunks.castShadow = true;
+            foliage1.castShadow = true;
+            foliage2.castShadow = true;
+            foliage3.castShadow = true;
+
+            const dummy = new THREE.Object3D();
+            const color = new THREE.Color();
+            let placed = 0;
+
+            for (let attempt = 0; attempt < 1100 && placed < treeCount; attempt++) {
+                const x = (Math.random() - 0.5) * 350;
+                const z = (Math.random() - 0.5) * 350;
+                const distTrack = distanceToTrack(x, z);
+                const distCenter = Math.sqrt(x * x + z * z);
+
+                if (distTrack < 14.5 || distCenter > 180) continue;
+
+                const scale = 0.72 + Math.random() * 1.05;
+                const n1 = fbm(x * 0.012 + 4.1, z * 0.012 - 2.3, 5);
+                const n2 = fbm(x * 0.045 - 1.7, z * 0.045 + 3.9, 3);
+                const groundY =
+                    (Math.pow(Math.abs(n1 * 2 - 1), 1.35) * 18 + n2 * 5.2 - 3.0) +
+                    Math.pow(Math.max(distCenter - 125, 0) / 145, 2.05) * 58;
+
+                dummy.rotation.y = Math.random() * Math.PI * 2;
+                dummy.scale.set(scale, scale, scale);
+
+                dummy.position.set(x, groundY + 1.6 * scale, z);
+                dummy.updateMatrix();
+                trunks.setMatrixAt(placed, dummy.matrix);
+
+                dummy.position.set(x, groundY + 4.6 * scale, z);
+                dummy.updateMatrix();
+                foliage1.setMatrixAt(placed, dummy.matrix);
+
+                dummy.position.set(x, groundY + 7.2 * scale, z);
+                dummy.updateMatrix();
+                foliage2.setMatrixAt(placed, dummy.matrix);
+
+                dummy.position.set(x, groundY + 9.4 * scale, z);
+                dummy.updateMatrix();
+                foliage3.setMatrixAt(placed, dummy.matrix);
+
+                color.setHSL(0.30 + (Math.random() - 0.5) * 0.04, 0.48, 0.18 + Math.random() * 0.10);
+                foliage1.setColorAt(placed, color);
+                foliage2.setColorAt(placed, color.clone().offsetHSL(0, 0, 0.03));
+                foliage3.setColorAt(placed, color.clone().offsetHSL(0, 0, 0.05));
+
+                placed++;
+            }
+
+            scene.add(trunks, foliage1, foliage2, foliage3);
+        }
+
+        // Helper: shortest distance from (x, z) to the track spline
+        const sampledTrackPoints = [];
+        function ensureSampledTrackPoints() {
+            if (sampledTrackPoints.length > 0) return;
+            for (let i = 0; i < 160; i++) {
+                sampledTrackPoints.push(trackCurve.getPointAt(i / 160));
+            }
+        }
+        function distanceToTrack(x, z) {
+            ensureSampledTrackPoints();
+            let minDistSq = Infinity;
+            for (let i = 0; i < sampledTrackPoints.length; i++) {
+                const p = sampledTrackPoints[i];
+                const dx = x - p.x;
+                const dz = z - p.z;
+                const dSq = dx * dx + dz * dz;
+                if (dSq < minDistSq) minDistSq = dSq;
+            }
+            return Math.sqrt(minDistSq);
+        }
+
+        // ============================================================
+        // Sculpted Real-World GT3 / Supercar Bodies (PBR Clearcoat)
+        // ============================================================
+        function buildCarMesh(primaryColor) {
+            const car = new THREE.Group();
+
+            // Automotive metallic clearcoat paint
+            const bodyMat = new THREE.MeshPhysicalMaterial({
+                color: primaryColor,
+                metalness: 0.72,
+                roughness: 0.18,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.05,
+                reflectivity: 1.0
+            });
+            const carbonMat = new THREE.MeshPhysicalMaterial({
+                color: 0x16191e,
+                metalness: 0.35,
+                roughness: 0.32,
+                clearcoat: 0.7,
+                clearcoatRoughness: 0.18
+            });
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: 0x0b1018,
+                metalness: 0.9,
+                roughness: 0.04,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.02
+            });
+
+            // Low-slung sculpted side profile extruded for true supercar curves
+            const profile = new THREE.Shape();
+            profile.moveTo(-2.55, 0.32);   // Rear diffuser base
+            profile.lineTo(-2.62, 0.88);   // Rear fascia
+            profile.lineTo(-1.85, 1.02);   // Engine deck
+            profile.quadraticCurveTo(-0.8, 1.08, -0.35, 1.04); // Rear haunch
+            profile.lineTo(1.25, 0.92);    // Front fender line
+            profile.quadraticCurveTo(2.35, 0.78, 2.68, 0.42);  // Sloped nose hood
+            profile.lineTo(2.58, 0.28);    // Front splitter undercut
+            profile.lineTo(-2.55, 0.32);
+
+            const bodyGeo = new THREE.ExtrudeGeometry(profile, {
+                depth: 2.02,
+                bevelEnabled: true,
+                bevelSegments: 4,
+                steps: 1,
+                bevelSize: 0.12,
+                bevelThickness: 0.14
+            });
+            bodyGeo.center();
+            bodyGeo.rotateY(Math.PI / 2); // Align forward axis along +Z
+
+            const chassis = new THREE.Mesh(bodyGeo, bodyMat);
+            chassis.position.y = 0.68;
+            chassis.castShadow = true;
+            chassis.receiveShadow = true;
+            car.add(chassis);
+
+            // Sculpted wide rear fenders / haunches
+            const fenderGeo = new THREE.BoxGeometry(0.36, 0.44, 1.55);
+            const fenderL = new THREE.Mesh(fenderGeo, bodyMat);
+            fenderL.position.set(-1.12, 0.74, -1.35);
+            const fenderR = fenderL.clone();
+            fenderR.position.x = 1.12;
+            car.add(fenderL, fenderR);
+
+            // Carbon fiber front splitter & side skirts
+            const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.08, 0.65), carbonMat);
+            splitter.position.set(0, 0.28, 2.62);
+            car.add(splitter);
+
+            const skirtGeo = new THREE.BoxGeometry(0.18, 0.12, 2.85);
+            const skirtL = new THREE.Mesh(skirtGeo, carbonMat);
+            skirtL.position.set(-1.18, 0.30, 0.0);
+            const skirtR = skirtL.clone();
+            skirtR.position.x = 1.18;
+            car.add(skirtL, skirtR);
+
+            // Side air intakes (dark carbon recessed scoops)
+            const intakeGeo = new THREE.BoxGeometry(0.12, 0.28, 0.72);
+            const intakeL = new THREE.Mesh(intakeGeo, carbonMat);
+            intakeL.position.set(-1.15, 0.68, -0.35);
+            const intakeR = intakeL.clone();
+            intakeR.position.x = 1.15;
+            car.add(intakeL, intakeR);
+
+            // Teardrop reflective cockpit canopy
+            const canopyGeo = new THREE.SphereGeometry(0.95, 20, 14);
+            canopyGeo.scale(0.86, 0.56, 1.55);
+            const canopy = new THREE.Mesh(canopyGeo, glassMat);
+            canopy.position.set(0, 1.02, -0.08);
+            canopy.castShadow = true;
+            car.add(canopy);
+
+            // Rear carbon diffuser with vertical fins
+            const diffuser = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.26, 0.32), carbonMat);
+            diffuser.position.set(0, 0.36, -2.62);
+            car.add(diffuser);
+
+            // Dual center-exit exhaust pipes
+            const exhaustGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.22, 12);
+            exhaustGeo.rotateX(Math.PI / 2);
+            const exhaustMat = new THREE.MeshStandardMaterial({ color: 0xc8ced6, metalness: 0.95, roughness: 0.18 });
+            const exL = new THREE.Mesh(exhaustGeo, exhaustMat);
+            exL.position.set(-0.22, 0.42, -2.74);
+            const exR = exL.clone();
+            exR.position.x = 0.22;
+            car.add(exL, exR);
+
+            // Swan-neck GT3 carbon rear wing
+            const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.62, 0.28), carbonMat);
+            strutL.position.set(-0.62, 1.18, -2.28);
+            const strutR = strutL.clone();
+            strutR.position.x = 0.62;
+            const wing = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.07, 0.56), carbonMat);
+            wing.position.set(0, 1.48, -2.35);
+            wing.rotation.x = 0.16;
+            wing.castShadow = true;
+            const endplateGeo = new THREE.BoxGeometry(0.05, 0.28, 0.68);
+            const epL = new THREE.Mesh(endplateGeo, bodyMat);
+            epL.position.set(-1.21, 1.48, -2.35);
+            const epR = epL.clone();
+            epR.position.x = 1.21;
+            car.add(strutL, strutR, wing, epL, epR);
+
+            // Sleek LED headlight strips
+            const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.09, 0.12), headMat);
+            hlL.position.set(-0.72, 0.64, 2.52);
+            hlL.rotation.y = -0.18;
+            const hlR = hlL.clone();
+            hlR.position.x = 0.72;
+            hlR.rotation.y = 0.18;
+            car.add(hlL, hlR);
+
+            // Continuous glowing red OLED taillight bar
+            const tailMat = new THREE.MeshBasicMaterial({ color: 0xff1133 });
+            const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.08, 0.08), tailMat);
+            tailBar.position.set(0, 0.78, -2.66);
+            car.add(tailBar);
+
+            // 4 Low-profile performance wheels with multi-spoke alloy rims & red brake calipers
+            const wheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.40, 22);
+            wheelGeo.rotateZ(Math.PI / 2);
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.88 });
+            const rimGeo = new THREE.CylinderGeometry(0.30, 0.30, 0.42, 16);
+            rimGeo.rotateZ(Math.PI / 2);
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0xd9e0e8, metalness: 0.92, roughness: 0.18 });
+            const caliperGeo = new THREE.BoxGeometry(0.14, 0.22, 0.18);
+            const caliperMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.4, roughness: 0.35 });
+
+            const wheels = [];
+            const wheelPositions = [
+                [-1.14, 0.46, 1.56],
+                [1.14, 0.46, 1.56],
+                [-1.18, 0.46, -1.52],
+                [1.18, 0.46, -1.52]
+            ];
+            wheelPositions.forEach((p, idx) => {
+                const wGroup = new THREE.Group();
+                wGroup.position.set(p[0], p[1], p[2]);
+                const tire = new THREE.Mesh(wheelGeo, wheelMat);
+                tire.castShadow = true;
+                const rim = new THREE.Mesh(rimGeo, rimMat);
+                // Add crisp cross spokes
+                const spoke1 = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.06, 0.56), rimMat);
+                const spoke2 = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.56, 0.06), rimMat);
+                wGroup.add(tire, rim, spoke1, spoke2);
+                car.add(wGroup);
+                wheels.push(wGroup);
+
+                // Fixed visible brake caliper behind wheel
+                const caliper = new THREE.Mesh(caliperGeo, caliperMat);
+                const side = idx % 2 === 0 ? -1 : 1;
+                caliper.position.set(p[0] - side * 0.08, p[1] + 0.04, p[2] + 0.12);
+                car.add(caliper);
+            });
+
+            car.userData.wheels = wheels;
+            return car;
+        }
+
+        function createRacingCars() {
+            const configs = [
+                { color: 0xb91c1c, speed: 0.056, laneOffset: -3.0, t: 0.02 },  // Rosso Corsa
+                { color: 0xeab308, speed: 0.063, laneOffset: 2.8, t: 0.14 },   // Racing Yellow
+                { color: 0x065f46, speed: 0.058, laneOffset: -1.4, t: 0.28 },  // British Racing Green
+                { color: 0x0284c7, speed: 0.053, laneOffset: 3.1, t: 0.43 },   // Miami Blue
+                { color: 0x6b7280, speed: 0.066, laneOffset: -2.6, t: 0.62 },  // Nardo Grey
+                { color: 0xcbd5e1, speed: 0.060, laneOffset: 1.1, t: 0.81 }    // GT Silver
+            ];
+
+            configs.forEach((cfg, index) => {
+                const mesh = buildCarMesh(cfg.color);
+                scene.add(mesh);
+                cars.push({
+                    mesh,
+                    t: cfg.t,
+                    baseSpeed: cfg.speed,
+                    laneOffset: cfg.laneOffset,
+                    phase: index * 1.4
+                });
+            });
+        }
+
+        // ============================================================
+        // Event Listeners (Resize + Interactive Orbit + Camera Toggle)
+        // ============================================================
+        function setupEventListeners() {
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            const container = document.getElementById('canvas-container');
+
+            container.addEventListener('pointerdown', (e) => {
+                isDragging = true;
+                prevPointer.x = e.clientX;
+                prevPointer.y = e.clientY;
+                if (cameraMode === 'auto') {
+                    cameraMode = 'free';
+                    updateCameraButtonUI();
+                }
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isDragging) return;
+                const dx = e.clientX - prevPointer.x;
+                const dy = e.clientY - prevPointer.y;
+                orbitAngles.theta -= dx * 0.006;
+                orbitAngles.phi = Math.max(0.28, Math.min(1.42, orbitAngles.phi - dy * 0.006));
+                prevPointer.x = e.clientX;
+                prevPointer.y = e.clientY;
+            });
+
+            window.addEventListener('pointerup', () => {
+                isDragging = false;
+            });
+
+            container.addEventListener('wheel', (e) => {
+                orbitRadius = Math.max(55, Math.min(200, orbitRadius + e.deltaY * 0.08));
+            }, { passive: true });
+
+            document.getElementById('camera-toggle').addEventListener('click', () => {
+                if (cameraMode === 'auto') {
+                    cameraMode = 'follow';
+                } else if (cameraMode === 'follow') {
+                    cameraMode = 'free';
+                } else {
+                    cameraMode = 'auto';
+                }
+                updateCameraButtonUI();
+            });
+        }
+
+        function updateCameraButtonUI() {
+            const label = document.getElementById('cam-label');
+            if (cameraMode === 'auto') label.textContent = 'Auto Orbit';
+            else if (cameraMode === 'follow') label.textContent = 'Follow Car';
+            else label.textContent = 'Free Drag';
+        }
+
+        // ============================================================
+        // Evasive / Runaway Behavior for "ANUPAM KUMAR"
+        // ============================================================
+        function setupRunawayName() {
+            const el = document.getElementById('runaway-name');
+            if (!el) return;
+
+            let initialized = false;
+            let lastDodgeTime = 0;
+
+            function placeCentered() {
+                const rect = el.getBoundingClientRect();
+                const centerX = (window.innerWidth - rect.width) / 2;
+                // Position just below the centered "welcome" word
+                const centerY = (window.innerHeight / 2) + (rect.height * 0.08);
+                el.style.left = `${Math.max(16, centerX)}px`;
+                el.style.top = `${Math.max(16, Math.min(window.innerHeight - rect.height - 16, centerY))}px`;
+                el.style.transform = 'rotate(0deg) scale(1)';
+                initialized = true;
+            }
+
+            function clampToViewport(x, y, rect) {
+                const marginX = 20;
+                const marginY = 20;
+                const maxX = Math.max(marginX, window.innerWidth - rect.width - marginX);
+                const maxY = Math.max(marginY, window.innerHeight - rect.height - marginY);
+                return {
+                    x: Math.min(Math.max(x, marginX), maxX),
+                    y: Math.min(Math.max(y, marginY), maxY)
+                };
+            }
+
+            function dodgeAway(cursorX, cursorY, force = false) {
+                const now = performance.now();
+                if (!force && now - lastDodgeTime < 140) return;
+                lastDodgeTime = now;
+
+                const rect = el.getBoundingClientRect();
+                const elCenterX = rect.left + rect.width / 2;
+                const elCenterY = rect.top + rect.height / 2;
+
+                // Vector pointing away from the cursor
+                let dx = elCenterX - cursorX;
+                let dy = elCenterY - cursorY;
+                const dist = Math.hypot(dx, dy);
+
+                if (dist < 1) {
+                    const angle = Math.random() * Math.PI * 2;
+                    dx = Math.cos(angle);
+                    dy = Math.sin(angle);
+                } else {
+                    dx /= dist;
+                    dy /= dist;
+                }
+
+                // Jump a lively distance away with a playful random offset
+                const jumpDist = 140 + Math.random() * 140;
+                let targetX = rect.left + dx * jumpDist + (Math.random() - 0.5) * 140;
+                let targetY = rect.top + dy * jumpDist + (Math.random() - 0.5) * 120;
+
+                // If the jump would get stuck near an edge, pick a fresh random spot inside the viewport
+                const clamped = clampToViewport(targetX, targetY, rect);
+                const movedDist = Math.hypot(clamped.x - rect.left, clamped.y - rect.top);
+                if (movedDist < 70) {
+                    const marginX = 20;
+                    const marginY = 20;
+                    const maxX = Math.max(marginX, window.innerWidth - rect.width - marginX);
+                    const maxY = Math.max(marginY, window.innerHeight - rect.height - marginY);
+                    targetX = marginX + Math.random() * (maxX - marginX);
+                    targetY = marginY + Math.random() * (maxY - marginY);
+                } else {
+                    targetX = clamped.x;
+                    targetY = clamped.y;
+                }
+
+                const tilt = (Math.random() - 0.5) * 10;
+                el.style.left = `${targetX}px`;
+                el.style.top = `${targetY}px`;
+                el.style.transform = `rotate(${tilt.toFixed(1)}deg) scale(1.04)`;
+
+                setTimeout(() => {
+                    el.style.transform = 'rotate(0deg) scale(1)';
+                }, 320);
+            }
+
+            // Initialize centered position after layout
+            requestAnimationFrame(placeCentered);
+
+            // Dodge on mouseenter / pointerdown / mousedown / touchstart / click
+            el.addEventListener('pointerenter', (e) => {
+                if (e.pointerType === 'mouse') {
+                    dodgeAway(e.clientX, e.clientY);
+                }
+            });
+
+            el.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                dodgeAway(e.clientX, e.clientY, true);
+            });
+
+            el.addEventListener('mousedown', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                dodgeAway(e.clientX, e.clientY, true);
+            });
+
+            el.addEventListener('touchstart', (e) => {
+                e.stopPropagation();
+                if (e.touches && e.touches.length > 0) {
+                    const t = e.touches[0];
+                    dodgeAway(t.clientX, t.clientY, true);
+                }
+            }, { passive: true });
+
+            el.addEventListener('click', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                dodgeAway(e.clientX, e.clientY, true);
+            });
+
+            // Also dodge smoothly if the cursor hovers close to the text
+            window.addEventListener('pointermove', (e) => {
+                if (!initialized || isDragging || e.pointerType !== 'mouse') return;
+                const rect = el.getBoundingClientRect();
+                const buffer = 38;
+                const nearX = e.clientX > rect.left - buffer && e.clientX < rect.right + buffer;
+                const nearY = e.clientY > rect.top - buffer && e.clientY < rect.bottom + buffer;
+                if (nearX && nearY) {
+                    dodgeAway(e.clientX, e.clientY);
+                }
+            });
+
+            // Keep inside viewport on window resize
+            window.addEventListener('resize', () => {
+                const rect = el.getBoundingClientRect();
+                const clamped = clampToViewport(rect.left, rect.top, rect);
+                el.style.left = `${clamped.x}px`;
+                el.style.top = `${clamped.y}px`;
+            });
+        }
+
+        // ============================================================
+        // Animation Loop
+        // ============================================================
+        const upVec = new THREE.Vector3(0, 1, 0);
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const elapsed = clock.getElapsedTime();
+
+            // 1. Update Racing Cars along the winding track
+            cars.forEach((car) => {
+                // Subtle overtaking wave
+                const dynamicSpeed = car.baseSpeed * (0.94 + Math.sin(elapsed * 0.7 + car.phase) * 0.14);
+                car.t = (car.t + dynamicSpeed * dt) % 1;
+
+                const pt = trackCurve.getPointAt(car.t);
+                const tan = trackCurve.getTangentAt(car.t).normalize();
+                const right = new THREE.Vector3().crossVectors(tan, upVec).normalize();
+
+                // Slight lane weaving for realistic overtaking feel
+                const weave = Math.sin(elapsed * 0.55 + car.phase) * 1.1;
+                const pos = pt.clone().addScaledVector(right, car.laneOffset + weave);
+
+                car.mesh.position.set(pos.x, pos.y + 0.05, pos.z);
+
+                const lookAhead = trackCurve.getPointAt((car.t + 0.012) % 1);
+                const lookTarget = lookAhead.clone().addScaledVector(right, car.laneOffset + weave);
+                car.mesh.lookAt(lookTarget.x, lookTarget.y + 0.05, lookTarget.z);
+
+                // Spin wheels
+                car.mesh.userData.wheels.forEach((w) => {
+                    w.rotation.x += dynamicSpeed * 220 * dt;
+                });
+            });
+
+            // 2. Drift Clouds gently across the sky
+            clouds.forEach((cloud) => {
+                cloud.position.x += cloud.userData.speed * dt;
+                if (cloud.position.x > 280) cloud.position.x = -280;
+            });
+
+            // 3. Smooth Camera Animation
+            if (cameraMode === 'auto') {
+                autoOrbitAngle += dt * 0.11;
+                const targetX = Math.sin(autoOrbitAngle) * 128;
+                const targetZ = Math.cos(autoOrbitAngle) * 112;
+                const targetY = 44 + Math.sin(elapsed * 0.25) * 9;
+                camera.position.lerp(new THREE.Vector3(targetX, targetY, targetZ), 0.03);
+                camera.lookAt(0, 4, 0);
+            } else if (cameraMode === 'follow' && cars.length > 0) {
+                const lead = cars[0];
+                const tan = trackCurve.getTangentAt(lead.t).normalize();
+                const desiredPos = lead.mesh.position.clone()
+                    .addScaledVector(tan, -20)
+                    .add(new THREE.Vector3(0, 9.5, 0));
+                camera.position.lerp(desiredPos, 0.06);
+                camera.lookAt(
+                    lead.mesh.position.x + tan.x * 12,
+                    lead.mesh.position.y + 1.5,
+                    lead.mesh.position.z + tan.z * 12
+                );
+            } else {
+                const x = orbitRadius * Math.sin(orbitAngles.phi) * Math.sin(orbitAngles.theta);
+                const y = orbitRadius * Math.cos(orbitAngles.phi);
+                const z = orbitRadius * Math.sin(orbitAngles.phi) * Math.cos(orbitAngles.theta);
+                camera.position.lerp(new THREE.Vector3(x, Math.max(8, y), z), 0.1);
+                camera.lookAt(0, 2, 0);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Start once window is loaded
+        window.onload = function () {
+            init();
+            setupRunawayName();
+        };
+    </script>
+</body>
+</html>
